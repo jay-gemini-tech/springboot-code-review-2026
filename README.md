@@ -1,6 +1,10 @@
 # 2026 Spring Boot 資深後端面試：Code Review 14 大隱藏陷阱全解析
 
 [![Netlify Status](https://img.shields.io/badge/Deployed%20on-Netlify-00C7B7?logo=netlify&logoColor=white)](https://springboot-code-review-2026.netlify.app)
+[![Deploy to Netlify](https://www.netlify.com/img/deploy/button.svg)](https://app.netlify.com/start/deploy?repository=https://github.com/jay-gemini-tech/springboot-code-review-2026)
+
+- 🔗 **線上互動網站**：https://springboot-code-review-2026.netlify.app
+- 💻 **GitHub 原始碼**：https://github.com/jay-gemini-tech/springboot-code-review-2026
 
 這是一個專為 **2026 年 Java 21+ / Spring Boot 3.4 資深後端工程師面試** 設計的互動式教學與 Code Review 實戰演練網站。以「K8s 多副本限時搶購下單與付款微服務」為情境，深度剖析一段看似能正常編譯、實則暗藏 **14 個線上致命事故與架構缺陷** 的 PR 程式碼。
 
