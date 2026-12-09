@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>2026 Spring Boot 資深後端面試：Code Review 14 大隱藏陷阱與架構全解析</title>
+  <meta name="description" content="針對 Java 21 Virtual Threads、Spring Boot 3.4、K8s 多副本與 PostgreSQL 高併發搶購場景的互動式 Code Review 演練台、底層原理模擬器與生產級重構指南。" />
+  <link rel="stylesheet" href="./css/styles.css" />
+</head>
+<body>
+  <!-- 頂部導覽列 -->
+  <header class="site-header">
+    <div class="container nav-inner">
+      <a href="#top" class="brand">
+        <span class="brand-badge">SB 3.4</span>
+        <span class="brand-text">2026 Spring Boot 面試 Code Review 實戰</span>
+      </a>
+
+      <nav class="main-nav" aria-label="主要區塊導覽">
+        <a href="#workbench">PR 演練台</a>
+        <a href="#simulators">原理模擬器</a>
+        <a href="#deep-dive">14 大陷阱解析</a>
+        <a href="#refactored">完整重構實作</a>
+        <a href="#architecture">萬人搶購架構</a>
+      </nav>
+
+      <div class="nav-actions">
+        <div class="score-pill" id="navScorePill" title="挑戰模式已發現陷阱數">
+          <span>🚩 進度</span>
+          <strong id="navScoreValue">0 / 14</strong>
+        </div>
+        <button type="button" class="btn-icon" id="themeToggleBtn" aria-label="切換深淺色主題" title="切換深色 / 淺色模式">
+          <span id="themeIcon">☀️</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- 1. Hero 與面試情境背景 -->
+    <section class="hero-section">
+      <div class="container">
+        <div class="hero-eyebrow">2026 Senior / Staff Backend Engineer Interview Prep</div>
+        <h1 class="hero-title">
+          看似能過單機測試的 PR，<br />
+          上線卻引爆 <span class="gradient-text">14 個生產級致命陷阱</span>
+        </h1>
+        <p class="hero-subtitle">
+          以「電商限時搶購下單與信用卡扣款微服務」為考題，深入拆解 <strong>Spring AOP 交易邊界</strong>、<strong>Java 21 Virtual Thread Pinning</strong>、<strong>HikariCP 連線池雪崩</strong>、<strong>PCI-DSS / SQLi / IDOR 資安漏洞</strong> 與 <strong>JPA N+1 效能殺手</strong>。
+        </p>
+
+        <!-- 面試環境規格卡片 -->
+        <div class="context-grid" aria-label="面試題目執行環境設定">
+          <div class="context-card">
+            <div class="context-label">部署拓樸</div>
+            <div class="context-value">Kubernetes × 4 Pods</div>
+            <div class="context-note">多副本無狀態叢集，單機 JVM 鎖無法跨節點共享</div>
+          </div>
+          <div class="context-card">
+            <div class="context-label">執行期與執行緒模型</div>
+            <div class="context-value">Java 21 Virtual Threads</div>
+            <div class="context-note"><code>spring.threads.virtual.enabled=true</code> (4 核 Carrier)</div>
+          </div>
+          <div class="context-card">
+            <div class="context-label">應用框架</div>
+            <div class="context-value">Spring Boot 3.4 + JPA</div>
+            <div class="context-note">CGLIB 動態代理交易、Hibernate 6、RestClient</div>
+          </div>
+          <div class="context-card">
+            <div class="context-label">資料庫與外部依賴</div>
+            <div class="context-value">PostgreSQL (HikariCP = 10)</div>
+            <div class="context-note">預設連線池上限 10 條；外部金流回應耗時 1.5 ~ 3 秒</div>
+          </div>
+        </div>
+
+        <div class="hero-cta-row">
+          <a href="#workbench" class="btn btn-primary">🎯 進入互動式 PR 找碴挑戰</a>
+          <a href="#simulators" class="btn btn-secondary">⚡ 操作底層原理模擬器</a>
+          <a href="#deep-dive" class="btn btn-ghost">📖 直接看 14 大陷阱詳解</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. 互動式 PR Code Review 演練台 -->
+    <section id="workbench" class="section">
+      <div class="container">
+        <div class="section-header">
+          <div>
+            <span class="section-tag">Interactive PR Workbench</span>
+            <h2>💻 待審查程式碼（PR #2026：限時搶購結帳與歷史訂單）</h2>
+            <p class="section-desc">
+              切換「挑戰練習模式」點擊你認為有問題的程式碼行進行插旗驗證；或切換「解答透視模式」直接檢視全部 14 個陷阱的精準分布並連動跳轉解析。
+            </p>
+          </div>
+
+          <div class="mode-switch" role="tablist" aria-label="演練台模式切換">
+            <button type="button" class="mode-btn active" data-mode="challenge" id="btnModeChallenge">
+              🎯 挑戰練習模式
+            </button>
+            <button type="button" class="mode-btn" data-mode="solution" id="btnModeSolution">
+              🔍 解答透視模式
+            </button>
+          </div>
+        </div>
+
+        <!-- 挑戰控制與即時回饋列 -->
+        <div class="workbench-toolbar" id="challengeToolbar">
+          <div class="progress-wrap">
+            <div class="progress-meta">
+              <span>已揪出隱藏陷阱：<strong id="foundCountText">0</strong> / 14</span>
+              <span id="progressPercentText">0%</span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" id="progressBarFill" style="width: 0%"></div>
+            </div>
+          </div>
+          <div class="toolbar-actions">
+            <button type="button" class="btn btn-sm btn-secondary" id="btnGiveHint">💡 給我一個提示</button>
+            <button type="button" class="btn btn-sm btn-ghost" id="btnResetChallenge">🔄 重置進度</button>
+          </div>
+        </div>
+
+        <!-- 動態提示或命中訊息橫幅 -->
+        <div class="feedback-banner" id="workbenchFeedback" role="status" aria-live="polite">
+          👆 <strong>挑戰開始：</strong>請點擊下方程式碼中你認為暗藏 Bug、效能瓶頸或資安漏洞的「任一行」！
+        </div>
+
+        <!-- 已解鎖陷阱徽章牆 -->
+        <div class="discovered-chips" id="discoveredChips"></div>
+
+        <!-- PR 程式碼檢視器 -->
+        <div class="code-window">
+          <div class="code-window-header">
+            <div class="window-dots">
+              <span class="dot red"></span>
+              <span class="dot yellow"></span>
+              <span class="dot green"></span>
+            </div>
+            <div class="code-filename">src/main/java/com/example/shop/order/FlashSaleOrderController.java (+ Service &amp; Entity)</div>
+            <div class="code-legend" id="solutionLegend" hidden>
+              <span class="legend-item"><i class="swatch critical"></i>致命</span>
+              <span class="legend-item"><i class="swatch high"></i>高風險</span>
+              <span class="legend-item"><i class="swatch medium"></i>中風險</span>
+            </div>
+          </div>
+          <div class="code-lines-container" id="prCodeContainer" role="region" aria-label="PR 程式碼內容">
+            <!-- 由 app.js 動態渲染 148 行程式碼 -->
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. 視覺化底層原理互動模擬器 -->
+    <section id="simulators" class="section section-alt">
+      <div class="container">
+        <div class="section-header">
+          <div>
+            <span class="section-tag">Visual Runtime Simulators</span>
+            <h2>⚡ 三大核心事故：底層執行期互動模擬器</h2>
+            <p class="section-desc">
+              紙上談兵不如親眼觀察執行期狀態！點擊切換「❌ 原始 PR 錯誤行為」與「✅ 重構後正確架構」，逐步推演 JVM、Spring Proxy、HikariCP 與多 Pod 資料庫鎖的真實變化。
+            </p>
+          </div>
+        </div>
+
+        <!-- 模擬器切換頁籤 -->
+        <div class="sim-tabs" role="tablist" aria-label="底層原理模擬器選擇">
+          <button type="button" class="sim-tab active" data-sim="aop">
+            1️⃣ Spring AOP 自我呼叫 &amp; 例外回滾
+          </button>
+          <button type="button" class="sim-tab" data-sim="vt">
+            2️⃣ Java 21 Virtual Thread Pinning &amp; 連線池雪崩
+          </button>
+          <button type="button" class="sim-tab" data-sim="race">
+            3️⃣ K8s 4-Pod 併發超賣 vs 原子扣庫存
+          </button>
+        </div>
+
+        <!-- 模擬器主舞台 -->
+        <div class="simulator-stage" id="simulatorStage">
+          <!-- 由 simulators.js 動態渲染互動介面 -->
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. 五大維度・14 大陷阱深度原理解析庫 -->
+    <section id="deep-dive" class="section">
+      <div class="container">
+        <div class="section-header">
+          <div>
+            <span class="section-tag">Deep-Dive Engineering Analysis</span>
+            <h2>🔬 五大維度・14 大陷阱深度原理解析與 Before / After 對照</h2>
+            <p class="section-desc">
+              每一處缺陷皆詳列<strong>問題行號</strong>、<strong>底層框架／JVM 原理解析</strong>、<strong>修復前後程式碼並排對照</strong>以及<strong>面試官滿分回答金句</strong>。
+            </p>
+          </div>
+        </div>
+
+        <!-- 分類與搜尋過濾列 -->
+        <div class="filter-bar">
+          <div class="category-pills" id="categoryPills" role="tablist" aria-label="陷阱分類篩選">
+            <!-- 由 app.js 動態產生 -->
+          </div>
+          <div class="filter-controls">
+            <select id="severityFilter" class="select-input" aria-label="依嚴重程度篩選">
+              <option value="all">所有嚴重度 (14)</option>
+              <option value="critical">🔴 僅顯示致命級 (8)</option>
+              <option value="high">🟠 僅顯示高風險 (4)</option>
+              <option value="medium">🟡 僅顯示中風險 (2)</option>
+            </select>
+            <input type="search" id="trapSearchInput" class="search-input" placeholder="搜尋關鍵字（如 Virtual Thread, SQL, N+1...）" aria-label="搜尋陷阱關鍵字" />
+          </div>
+        </div>
+
+        <!-- 14 張深度解析卡片容器 -->
+        <div class="traps-list" id="trapsListContainer">
+          <!-- 由 app.js 動態渲染 -->
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. 生產級完整重構實作 -->
+    <section id="refactored" class="section section-alt">
+      <div class="container">
+        <div class="section-header">
+          <div>
+            <span class="section-tag">Production-Ready Refactoring</span>
+            <h2>🛠️ 生產級完整重構實作（Spring Boot 3.4 + Java 21）</h2>
+            <p class="section-desc">
+              將原本混亂的單一檔案重構為職責分明的 <strong>API 驗證層</strong>、<strong>無交易流程編排層（Orchestrator）</strong>、<strong>短交易狀態機層（TxService）</strong> 與 <strong>AFTER_COMMIT 非同步事件監聽器</strong>。
+            </p>
+          </div>
+        </div>
+
+        <div class="ide-explorer">
+          <div class="ide-sidebar" id="refactoredTabs" role="tablist" aria-label="重構後檔案清單">
+            <!-- 由 app.js 渲染 6 個 Java 檔案分頁 -->
+          </div>
+          <div class="ide-main">
+            <div class="ide-header">
+              <div class="ide-fixes" id="refactoredFixesBadges"></div>
+              <button type="button" class="btn btn-sm btn-secondary" id="btnCopyRefactored">📋 複製完整檔案</button>
+            </div>
+            <pre class="ide-code-block"><code id="refactoredCodeView"></code></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. 萬人搶購高併發架構演進與 2026 面試追問 Q&A -->
+    <section id="architecture" class="section">
+      <div class="container">
+        <div class="section-header">
+          <div>
+            <span class="section-tag">100,000 QPS Flash-Sale Blueprint &amp; Follow-up Q&amp;A</span>
+            <h2>🚀 從「修好 Bug」到「每秒 10 萬人搶購」：架構演進藍圖</h2>
+            <p class="section-desc">
+              面試最後一關通常會追問：「修完程式碼 Bug 後，若雙 11 瞬間湧入 100,000 QPS 搶 100 件商品，你的整體架構如何設計？」
+            </p>
+          </div>
+        </div>
+
+        <!-- 視覺化架構流程圖 -->
+        <div class="arch-blueprint">
+          <div class="arch-step">
+            <div class="arch-step-num">Step 1</div>
+            <h3>前端金流 Token 化 &amp; 冪等鍵</h3>
+            <p>前端直連金流 SDK 換取一次性 <code>paymentToken</code>（自家後端零接觸卡號/CVV，免除 PCI-DSS 重擔），並產生唯一 <code>Idempotency-Key</code> 防連點。</p>
+          </div>
+          <div class="arch-arrow">➔</div>
+          <div class="arch-step highlight">
+            <div class="arch-step-num">Step 2</div>
+            <h3>Redis + Lua 原子預扣削峰</h3>
+            <p>在記憶體內以單一 Lua Script 原子檢查「用戶是否已搶購」與「預扣庫存」，在 0.5ms 內擋掉 99.9% 售罄流量，避免熱點寫入打穿 PostgreSQL。</p>
+          </div>
+          <div class="arch-arrow">➔</div>
+          <div class="arch-step">
+            <div class="arch-step-num">Step 3</div>
+            <h3>MQ 削峰 / 短交易 PENDING</h3>
+            <p>僅搶到名額的請求寫入 Kafka 或以 &lt; 5ms 短交易落庫建立 <code>PENDING_PAYMENT</code> 訂單與明細，立即釋放 HikariCP 連線。</p>
+          </div>
+          <div class="arch-arrow">➔</div>
+          <div class="arch-step">
+            <div class="arch-step-num">Step 4</div>
+            <h3>無交易外部扣款 + 對帳補償</h3>
+            <p>於 DB 交易外透過具 Timeout 與斷路器的 <code>RestClient</code> 扣款；若遇網路超時未決（<code>VERIFYING</code>），由背景對帳排程與 Transactional Outbox 保證最終一致性。</p>
+          </div>
+        </div>
+
+        <!-- 2026 面試官終極追問 Q&A -->
+        <h3 class="qa-heading">🎯 2026 面試官最愛追問的 5 道架構靈魂拷問</h3>
+        <div class="qa-accordion" id="qaAccordion">
+          <!-- 由 app.js 動態渲染 -->
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>
+        <strong>2026 Spring Boot Code Review 實戰演練與底層原理指南</strong>
+        <p>專為 Java 21+ / Spring Boot 3.4 高併發微服務架構面試打造 · Zero-Build 高速靜態架構部署於 Netlify</p>
+      </div>
+      <a href="#top" class="btn btn-sm btn-ghost">↑ 回到頂部</a>
+    </div>
+  </footer>
+
+  <script defer src="./js/traps-data.js"></script>
+  <script defer src="./js/refactored-code.js"></script>
+  <script defer src="./js/simulators.js"></script>
+  <script defer src="./js/app.js"></script>
+</body>
+</html>
